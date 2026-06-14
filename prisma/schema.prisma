@@ -1,0 +1,241 @@
+// ============================================================
+// CampusConnect v2 — Prisma Schema (Phase 1)
+// File location: prisma/schema.prisma
+//
+// generator + datasource blocks tumhare existing setup jaise hi
+// hain (Prisma 7, url prisma.config.ts se aata hai). pgvector
+// wale embedding fields baad mein Phase 3 mein add karenge.
+//
+// Paste karne ke baad:
+//   npx prisma db push      (tables banayega)
+//   npx prisma studio       (verify)
+// ============================================================
+
+generator client {
+  provider = "prisma-client"
+  output   = "../app/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ------------------------------------------------------------
+// USERS & AUTH (Clerk-based)
+// ------------------------------------------------------------
+
+enum Role {
+  STUDENT
+  MENTOR
+  ADMIN
+}
+
+model User {
+  id        String   @id @default(cuid())
+  clerkId   String?  @unique
+  email     String   @unique
+  name      String
+  college   String?
+  branch    String?
+  gradYear  Int?
+  role      Role     @default(STUDENT)
+  avatarUrl String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  resumes           Resume[]
+  doubtsAsked       DoubtChat[]
+  mentorProfile     MentorProfile?
+  sentMessages      Message[]                 @relation("SentMessages")
+  conversations     ConversationParticipant[]
+  interviewSessions MockInterviewSession[]
+
+  @@index([email])
+}
+
+// ------------------------------------------------------------
+// AI RESUME ANALYZER
+// ------------------------------------------------------------
+
+model Resume {
+  id            String   @id @default(cuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fileName      String
+  fileUrl       String
+  extractedText String
+  targetCompany String?
+  score         Int?
+  feedback      Json?
+  createdAt     DateTime @default(now())
+
+  jdMatches JDMatch[]
+
+  @@index([userId])
+}
+
+model JDMatch {
+  id            String   @id @default(cuid())
+  resumeId      String
+  resume        Resume   @relation(fields: [resumeId], references: [id], onDelete: Cascade)
+  jdText        String
+  matchPercent  Int
+  missingSkills Json
+  aiSuggestions String
+  createdAt     DateTime @default(now())
+}
+
+// ------------------------------------------------------------
+// PLACEMENT PREP HUB
+// ------------------------------------------------------------
+
+enum QuestionCategory {
+  DSA
+  APTITUDE
+  HR
+  SYSTEM_DESIGN
+  CORE_CS
+}
+
+enum Difficulty {
+  EASY
+  MEDIUM
+  HARD
+}
+
+model PrepQuestion {
+  id         String           @id @default(cuid())
+  title      String
+  body       String
+  answer     String?
+  category   QuestionCategory
+  difficulty Difficulty       @default(MEDIUM)
+  company    String?
+  tags       String[]
+  askedCount Int              @default(0)
+  createdAt  DateTime         @default(now())
+
+  @@index([company, category])
+  @@index([category, difficulty])
+}
+
+// ------------------------------------------------------------
+// MENTOR CONNECT
+// ------------------------------------------------------------
+
+model MentorProfile {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company     String
+  designation String
+  expertise   String[]
+  bio         String?
+  isAvailable Boolean  @default(true)
+  rating      Float    @default(0)
+  totalChats  Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  @@index([company])
+}
+
+model Conversation {
+  id           String                    @id @default(cuid())
+  createdAt    DateTime                  @default(now())
+  updatedAt    DateTime                  @updatedAt
+  participants ConversationParticipant[]
+  messages     Message[]
+}
+
+model ConversationParticipant {
+  conversationId String
+  userId         String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  joinedAt       DateTime     @default(now())
+
+  @@id([conversationId, userId])
+}
+
+model Message {
+  id             String       @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderId       String
+  sender         User         @relation("SentMessages", fields: [senderId], references: [id])
+  content        String
+  isRead         Boolean      @default(false)
+  createdAt      DateTime     @default(now())
+
+  @@index([conversationId, createdAt])
+}
+
+// ------------------------------------------------------------
+// AI DOUBT SOLVER
+// ------------------------------------------------------------
+
+model DoubtChat {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String?
+  messages  Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, updatedAt])
+}
+
+// ------------------------------------------------------------
+// AI MOCK INTERVIEWER (CampBot 2.0)
+// ------------------------------------------------------------
+
+enum InterviewType {
+  HR
+  TECHNICAL
+  MANAGERIAL
+}
+
+model MockInterviewSession {
+  id            String        @id @default(cuid())
+  userId        String
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  interviewType InterviewType
+  targetCompany String?
+  transcript    Json
+  overallScore  Int?
+  aiSummary     String?
+  durationSec   Int?
+  createdAt     DateTime      @default(now())
+
+  @@index([userId])
+}
+
+// ------------------------------------------------------------
+// OPPORTUNITIES ROADMAP
+// ------------------------------------------------------------
+
+enum OpportunityType {
+  CONTEST
+  OPEN_SOURCE
+  HACKATHON
+  INTERNSHIP
+  FULL_TIME
+  SCHOLARSHIP
+}
+
+model Opportunity {
+  id          String          @id @default(cuid())
+  title       String
+  type        OpportunityType
+  company     String?
+  description String?
+  link        String
+  eligibility String?
+  startDate   DateTime?
+  deadline    DateTime?
+  isVerified  Boolean         @default(false)
+  createdAt   DateTime        @default(now())
+
+  @@index([type, deadline])
+}
